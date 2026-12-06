@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
+import android.util.Log
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -16,10 +17,18 @@ import kotlin.math.sqrt
 /** No visible text. Both outlines remain visible across light/dark backgrounds. */
 internal class FlagBadgeView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    // Crop only the original user-supplied image: no rotate, flip, recolor or redraw.
-    private val taegeuk: Bitmap = BitmapFactory.decodeResource(resources, R.drawable.taegeuk_reference,
-        BitmapFactory.Options().apply { inScaled = false }).let { source ->
-        Bitmap.createBitmap(source, 33, 21, 149, 149).also { if (it !== source) source.recycle() }
+    // CI prepares the exact crop as a lossless PNG. No runtime cropping or transformation.
+    private val taegeuk: Bitmap? = try {
+        val image = BitmapFactory.decodeResource(resources, R.drawable.taegeuk_badge,
+            BitmapFactory.Options().apply { inScaled = false })
+        if (image == null || image.width != 149 || image.height != 149) {
+            image?.recycle()
+            Log.e("HanEngOverlay", "Taegeuk resource missing or invalid")
+            null
+        } else image
+    } catch (e: RuntimeException) {
+        Log.e("HanEngOverlay", "Taegeuk resource could not be loaded", e)
+        null
     }
     var korean: Boolean = false
         set(value) { if (field != value) { field = value; invalidate() } }
@@ -39,7 +48,10 @@ internal class FlagBadgeView(context: Context) : View(context) {
         if (korean) {
             val save = canvas.save()
             canvas.clipPath(Path().apply { addCircle(cx, cy, inner, Path.Direction.CW) })
-            canvas.drawBitmap(taegeuk, null, RectF(cx-inner, cy-inner, cx+inner, cy+inner), paint)
+            // On unexpected decode failure leave the white center empty; never invent a flag.
+            taegeuk?.takeUnless { it.isRecycled }?.let {
+                canvas.drawBitmap(it, null, RectF(cx-inner, cy-inner, cx+inner, cy+inner), paint)
+            }
             canvas.restoreToCount(save)
         } else {
             // Full US flag, 1:1.9 proportion, 13 stripes and 50 stars; no crop or distortion.

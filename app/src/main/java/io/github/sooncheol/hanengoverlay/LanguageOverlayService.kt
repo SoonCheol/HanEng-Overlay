@@ -19,6 +19,10 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.graphics.Point
+import android.hardware.display.DisplayManager
+import android.view.Display
+import android.util.Log
+import android.os.SystemClock
 import kotlin.math.roundToInt
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -28,7 +32,17 @@ import android.view.accessibility.AccessibilityWindowInfo
 class LanguageOverlayService : AccessibilityService() {
     private val language = LanguageState()
     private val handler = Handler(Looper.getMainLooper())
-    private val wm by lazy { getSystemService(WindowManager::class.java) }
+    // A visual window context for the overlay and its window metrics on Android 11+.
+    private val overlayContext: Context by lazy {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val display = requireNotNull(getSystemService(DisplayManager::class.java)
+                .getDisplay(Display.DEFAULT_DISPLAY))
+            createDisplayContext(display).createWindowContext(
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+        } else this
+    }
+    private val wm by lazy { overlayContext.getSystemService(WindowManager::class.java) }
+    private var retryBadgeAfter = 0L
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
     private val preferences by lazy { getSharedPreferences("overlay", MODE_PRIVATE) }
@@ -145,22 +159,37 @@ class LanguageOverlayService : AccessibilityService() {
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
 
     // Coordinates relative to the available area, not the physical screen.
+    @Suppress("DEPRECATION")
     private fun availableTravel(size: Int): Point {
+        fun displayExtent(): Point = Point().also { wm.defaultDisplay.getSize(it) }
         val extent = if (Build.VERSION.SDK_INT >= 30) {
-            val metrics = wm.currentWindowMetrics
-            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
-                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            Point(metrics.bounds.width() - insets.left - insets.right,
-                metrics.bounds.height() - insets.top - insets.bottom)
-        } else {
-            @Suppress("DEPRECATION")
-            Point().also { wm.defaultDisplay.getSize(it) }
-        }
+            try {
+                val metrics = wm.currentWindowMetrics
+                val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                Point(metrics.bounds.width() - insets.left - insets.right,
+                    metrics.bounds.height() - insets.top - insets.bottom)
+            } catch (e: RuntimeException) {
+                Log.w("HanEngOverlay", "Window metrics unavailable; using display size", e)
+                displayExtent()
+            }
+        } else displayExtent()
         return Point((extent.x - size).coerceAtLeast(0), (extent.y - size).coerceAtLeast(0))
     }
 
     private fun showBadge() {
-        if (badge != null) return
+        if (badge != null || SystemClock.uptimeMillis() < retryBadgeAfter) return
+        try {
+            createAndAttachBadge()
+        } catch (e: RuntimeException) {
+            // Includes failures during context, metrics, view creation and addView.
+            retryBadgeAfter = SystemClock.uptimeMillis() + 3000
+            Log.e("HanEngOverlay", "Could not show language badge", e)
+            hideBadge()
+        }
+    }
+
+    private fun createAndAttachBadge() {
         val size = dp(60)
         val travel = availableTravel(size)
         val params = WindowManager.LayoutParams(
@@ -180,7 +209,7 @@ class LanguageOverlayService : AccessibilityService() {
                 (preferences.getFloat("position_y", 0f).coerceIn(0f, 1f) * travel.y).roundToInt()
             } else dp(12).coerceAtMost(travel.y)
         }
-        val view = FlagBadgeView(this).apply {
+        val view = FlagBadgeView(overlayContext).apply {
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
             setOnClickListener {
                 language.toggle()
@@ -196,7 +225,10 @@ class LanguageOverlayService : AccessibilityService() {
         var dragging = false
         var active = false
         fun savePosition() {
-            val limits = availableTravel(size)
+            val limits = try { availableTravel(size) } catch (e: RuntimeException) {
+                Log.w("HanEngOverlay", "Could not save badge position", e)
+                return
+            }
             preferences.edit()
                 .putFloat("position_x", if (limits.x == 0) 0f else (params.x.toFloat() / limits.x).coerceIn(0f, 1f))
                 .putFloat("position_y", if (limits.y == 0) 0f else (params.y.toFloat() / limits.y).coerceIn(0f, 1f))
@@ -221,11 +253,15 @@ class LanguageOverlayService : AccessibilityService() {
                         val dy = event.rawY - downY
                         if (dx * dx + dy * dy > slop * slop) dragging = true
                         if (dragging) {
-                            val limits = availableTravel(size)
-                            params.x = (initialX + dx.roundToInt()).coerceIn(0, limits.x)
-                            params.y = (initialY + dy.roundToInt()).coerceIn(0, limits.y)
-                            try { wm.updateViewLayout(view, params) }
-                            catch (_: IllegalArgumentException) { active = false }
+                            try {
+                                val limits = availableTravel(size)
+                                params.x = (initialX + dx.roundToInt()).coerceIn(0, limits.x)
+                                params.y = (initialY + dy.roundToInt()).coerceIn(0, limits.y)
+                                wm.updateViewLayout(view, params)
+                            } catch (e: RuntimeException) {
+                                active = false
+                                Log.w("HanEngOverlay", "Could not move language badge", e)
+                            }
                         }
                     }
                     true
@@ -245,12 +281,12 @@ class LanguageOverlayService : AccessibilityService() {
                 else -> true
             }
         }
-        try {
-            wm.addView(view, params)
-            badge = view
-            updateBadgeLabel()
-        } catch (_: SecurityException) { /* Permission revoked during addView. */ }
-        catch (_: WindowManager.BadTokenException) { /* Window unavailable. */ }
+        // Outer showBadge catches both construction and attach errors.
+        view.korean = language.korean
+        view.contentDescription = getString(R.string.badge_desc, if (language.korean) "한국어" else "영어")
+        wm.addView(view, params)
+        badge = view
+        retryBadgeAfter = 0L
     }
 
     private fun updateBadgeLabel() {
@@ -263,11 +299,14 @@ class LanguageOverlayService : AccessibilityService() {
     private fun hideBadge() {
         val view = badge ?: return
         badge = null
-        try { wm.removeViewImmediate(view) } catch (_: IllegalArgumentException) { /* Already detached. */ }
+        try { wm.removeViewImmediate(view) } catch (e: RuntimeException) {
+            Log.w("HanEngOverlay", "Could not remove language badge", e)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        retryBadgeAfter = 0L
         hideBadge()
         scheduleRefresh(0)
     }

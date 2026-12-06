@@ -6,3 +6,6 @@ local.properties
 *.iml
 *.jks
 *.keystore
+
+# Generated from the byte-identical original by tools/prepare_taegeuk.py
+/app/src/main/res/drawable-nodpi/taegeuk_badge.png
