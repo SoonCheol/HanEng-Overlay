@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">한영 상태 표시기</string>
+    <string name="service_description">입력창의 포커스와 한영 전환 키만 이용해 상태 배지를 표시합니다. 입력한 문자나 비밀번호를 읽거나 저장하지 않으며 네트워크에 전송하지 않습니다.</string>
+    <string name="overlay_on">다른 앱 위에 표시 · 허용됨</string>
+    <string name="overlay_off">다른 앱 위에 표시 · 허용 필요</string>
+    <string name="service_on">접근성 서비스 · 활성화됨</string>
+    <string name="service_off">접근성 서비스 · 활성화 필요</string>
+    <string name="badge_desc">%1$s · 탭하여 표시만 전환</string>
+    <string name="settings_unavailable">설정 화면을 열 수 없습니다.</string>
+</resources>
