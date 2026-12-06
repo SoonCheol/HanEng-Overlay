@@ -1,19 +1,24 @@
 # 한영 상태 표시기 (HanEng Overlay)
 
-갤럭시 탭 S11 울트라 + 삼성 정품 포고핀 물리 키보드용 Kotlin 앱. 초기 버전 0.1.0.
+갤럭시 탭 S11 울트라 + 삼성 정품 포고핀 물리 키보드용 Kotlin 앱. 초기 업데이트 지원 버전 0.1.1.
 
 ## 기능
 - 접근성 서비스가 실제 입력 포커스(FOCUS_INPUT)를 확인한다. 활성·편집 가능·화면에 표시되는 입력 노드에 포커스가 있을 때만 배지를 표시한다.
 - 우측 상단에 48×36dp, 반투명 어두운 배경, 흰색 굵은 `한` / `EN` 배지를 표시한다. 배지는 키보드 포커스를 가져가지 않는다.
 - `KEYCODE_LANGUAGE_SWITCH`(204), `KEYCODE_EISU`(212), `KEYCODE_KANA`(218)의 최초 ACTION_DOWN만 토글한다. 키는 소비하지 않으며 반복 DOWN과 UP은 무시한다.
 - 배지를 탭하면 표시만 반전한다. 서비스 시작 시 EN으로 초기화한다. 잠금/화면 꺼짐/서비스 종료 시 배지를 숨긴다.
-- 메인 화면에 오버레이와 접근성 설정 버튼 2개만 제공한다. 권한 상태도 버튼에 표시한다.
-- 입력 문자열, 비밀번호, 앱 이름, 키 입력 이력을 읽거나 저장하지 않는다. 인터넷 권한 및 외부 전송 없음.
+- 메인 화면에 오버레이·접근성 설정 및 버전/업데이트 확인 버튼을 제공한다. 권한 상태도 버튼에 표시한다.
+- 입력 문자열, 비밀번호, 앱 이름, 키 입력 이력을 읽거나 저장하지 않는다. 인터넷 권한은 GitHub Releases 업데이트 조회/다운로드에만 사용한다. 입력 내용 외부 전송 없음.
 
 ## 빌드
 Android Studio 불필요. GitHub Actions `Android APK Build`는 main push 또는 수동 실행 시 JDK 17, SDK 35, Gradle 8.9, AGP 8.7.3, Kotlin 2.1.10을 사용한다. Gradle 배포판은 CI의 setup-gradle에서 설치하므로 래퍼 바이너리는 포함하지 않았다.
 
-`testDebugUnitTest` 및 `assembleDebug` 성공 후 `HanEng-Overlay-debug-<run_number>` Artifacts에 APK를 올린다. Actions 실행 결과 화면에서 ZIP을 내려받아 `app-debug.apk`를 추출해 설치한다. 디버그 서명은 빌드 환경마다 바뀔 수 있으므로 다음 APK로 업데이트하려면 기존 앱 삭제 후 설치가 필요할 수 있다. 정식 업데이트용 서명은 별도 설정이 필요하다.
+### 자동 업데이트 및 배포 서명
+- main 빌드 성공 시 두 서명 Secrets가 있으면 동일한 PKCS12 개인 키로 release APK를 서명하고, Artifacts 및 GitHub Releases에 APK와 update.json을 올린다. 버전 코드는 Actions 실행 번호 + 1이며, 동일 태그는 덮어쓰지 않는다.
+- 앱을 열 때 자동 확인, 업데이트 버튼으로 수동 확인. 새 버전은 사용자 동의 후 앱에서 다운로드한다. SHA-256, 패키지명, 버전 코드, 설치된 앱과 서명 일치 여부를 확인하고 Android 설치 화면을 띄운다. 최종 설치 확인 및 최초 출처 허용은 사용자가 한다. 서비스가 실행 중이어도 메인 화면을 열지 않으면 백그라운드 확인하지 않는다.
+- 키와 암호는 저장소/채팅/로그에 공개하지 말 것. PC에서 키를 생성해 안전하게 백업한 뒤 GitHub Settings → Secrets and variables → Actions에 `HANENG_KEYSTORE_B64` (PKCS12 전체 파일 Base64), `HANENG_KEY_PASSWORD` (암호)를 등록한다. 키 별칭은 `haneng`, 키/저장소 암호는 동일하다.
+- 키 생성 예시 (JDK keytool, Android Studio 불필요): `keytool -genkeypair -storetype PKCS12 -keystore HanEng-Overlay.p12 -alias haneng -keyalg RSA -keysize 3072 -validity 10000`. 기존 키를 재생성하지 말 것. 이후 PowerShell에서 `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path 'HanEng-Overlay.p12').Path)) | Set-Clipboard`로 첫 Secret 값 복사 가능. 등록 후 클립보드 지우기.
+- Secrets가 둘 다 없으면 테스트 및 디버그 APK만 생성하고 Releases 배포는 하지 않는다. 디버그 앱을 배포 서명 앱으로 덮어쓸 수 없으므로 최초 실사용 설치는 signed release 권장. 두 Secrets 중 하나만 있거나 서명이 실패하면 빌드는 실패한다. 최초 등록 후 Actions에서 Run workflow 실행.
 
 ## 설치 및 실기 확인
 1. APK 설치 후 앱 실행. 다른 앱 위에 표시 권한 허용, 접근성 서비스 활성화. 출처 제한으로 접근성 설정이 막히면 Android에서 제한된 설정 허용 여부를 확인한다.
@@ -31,6 +36,7 @@ Android Studio 불필요. GitHub Actions `Android APK Build`는 main push 또는
 - 이 소스의 JVM 상태 머신은 별도 스모크 테스트 대상이다. Android 빌드와 실제 기기 동작은 CI 및 실기 검증 전까지 완료로 간주하지 않는다.
 
 ## 변경 기록
+- 0.1.1: GitHub Releases 자동 확인/다운로드, SHA-256 및 동일 서명 검증, 설치 화면, 서명된 APK 배포 CI. 기존 SDK 설치 실패 원인인 setup-android 단계 제거. 실제 빌드/업데이트 검증 대기.
 - 0.1.0: Kotlin 프로젝트 초기 구현, 권한 화면, 접근성 포커스 추적, 언어 키 토글, 수동 보정, JUnit 테스트 및 APK CI 추가.
 
 ## 기술 참고

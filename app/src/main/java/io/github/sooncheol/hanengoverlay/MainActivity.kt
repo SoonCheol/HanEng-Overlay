@@ -19,6 +19,8 @@ import android.widget.Toast
 class MainActivity : Activity() {
     private lateinit var overlayButton: Button
     private lateinit var serviceButton: Button
+    private lateinit var updater: AppUpdater
+    private var checkedUpdate = false
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,6 +50,13 @@ class MainActivity : Activity() {
         val width = minOf(dp(360), resources.displayMetrics.widthPixels - dp(48)).coerceAtLeast(dp(160))
         root.addView(overlayButton, LinearLayout.LayoutParams(width, dp(56)))
         root.addView(serviceButton, LinearLayout.LayoutParams(width, dp(56)).apply { topMargin = dp(12) })
+        val updateButton = Button(this).apply {
+            isAllCaps = false
+            text = "업데이트 확인 · v${BuildConfig.VERSION_NAME}"
+            setOnClickListener { updater.check(manual = true) }
+        }
+        root.addView(updateButton, LinearLayout.LayoutParams(width, dp(56)).apply { topMargin = dp(12) })
+        updater = AppUpdater(this, updateButton)
         setContentView(root)
     }
 
@@ -61,6 +70,15 @@ class MainActivity : Activity() {
             ComponentName(info.packageName, info.name) == component
         }
         serviceButton.setText(if (enabled) R.string.service_on else R.string.service_off)
+        if (!checkedUpdate) {
+            checkedUpdate = true
+            updater.check(manual = false)
+        }
+    }
+
+    override fun onDestroy() {
+        updater.close()
+        super.onDestroy()
     }
 
     private fun openSettings(intent: Intent) {
