@@ -92,8 +92,9 @@ internal class AppUpdater(private val activity: Activity, private val button: Bu
         button.text = "업데이트 다운로드 중..."
         executor.execute {
             val dir = File(activity.cacheDir, "updates")
-            val part = File(dir, "download.part")
-            val apk = File(dir, "HanEng-Overlay.apk")
+            val token = java.util.UUID.randomUUID().toString()
+            val part = File(dir, "$token.part")
+            val apk = File(dir, "$token.apk")
             try {
                 require(dir.isDirectory || dir.mkdirs())
                 part.delete()
@@ -106,7 +107,7 @@ internal class AppUpdater(private val activity: Activity, private val button: Bu
                         part.outputStream().use { output ->
                             val buf = ByteArray(32768)
                             while (true) {
-                                check(!closed)
+                                kotlin.check(!closed)
                                 val n = input.read(buf)
                                 if (n < 0) break
                                 total += n
@@ -118,8 +119,10 @@ internal class AppUpdater(private val activity: Activity, private val button: Bu
                     }
                 }
                 require(total == release.size && digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == release.sha)
+                kotlin.check(!closed)
                 require(part.renameTo(apk))
                 verifyApk(apk, release)
+                if (closed) { apk.delete(); return@execute }
                 ui {
                     reset()
                     try {
