@@ -12,19 +12,20 @@ internal class LanguageState {
     fun toggle() { korean = !korean }
     fun resetPending() { pendingRightAlt = null }
 
-    // Existing dedicated language keys toggle on the first DOWN.
+    // Dedicated language keys and enabled Shift/Ctrl+Space toggle on first DOWN.
     // Right Alt toggles on its matching UP only if no other key was pressed.
     // No character, key history, or event log is retained.
     fun onKeyDown(keyCode: Int, repeatCount: Int, deviceId: Int = 0,
-                  downTime: Long = 0, otherModifiers: Boolean = false): Boolean {
+                  downTime: Long = 0, otherModifiers: Boolean = false,
+                  spaceShortcut: Boolean = false, rightAltEnabled: Boolean = true): Boolean {
         if (keyCode == RIGHT_ALT) {
             if (repeatCount == 0) {
-                pendingRightAlt = if (otherModifiers) null else AltPress(deviceId, downTime)
+                pendingRightAlt = if (otherModifiers || !rightAltEnabled) null else AltPress(deviceId, downTime)
             } else if (otherModifiers) resetPending()
             return false
         }
         resetPending()
-        if (repeatCount != 0 || keyCode !in switchKeys) return false
+        if (repeatCount != 0 || (keyCode !in switchKeys && !(keyCode == 62 && spaceShortcut))) return false
         toggle()
         return true
     }

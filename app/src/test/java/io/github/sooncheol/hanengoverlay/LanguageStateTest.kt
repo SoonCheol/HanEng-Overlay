@@ -58,6 +58,19 @@ class LanguageStateTest {
         assertEquals("EN", s.label)
     }
 
+    @Test fun enabledSpaceShortcutTogglesOnceAndOtherSpaceIgnored() {
+        val s = LanguageState()
+        assertFalse(s.onKeyDown(62, 0))
+        assertTrue(s.onKeyDown(62, 0, spaceShortcut = true))
+        assertFalse(s.onKeyDown(62, 1, spaceShortcut = true))
+        assertFalse(s.onKeyUp(62))
+        assertEquals("한", s.label)
+        assertTrue(s.onKeyDown(62, 0, spaceShortcut = true))
+        assertEquals("EN", s.label)
+        s.onKeyDown(58, 0, 3, 100, rightAltEnabled = false)
+        assertFalse(s.onKeyUp(58, 3, 100))
+    }
+
     @Test fun normalKeysIgnoredAndManualToggleWorks() {
         val s = LanguageState()
         assertFalse(s.onKeyDown(29, 0))

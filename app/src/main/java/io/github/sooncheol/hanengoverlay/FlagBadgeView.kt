@@ -1,0 +1,81 @@
+package io.github.sooncheol.hanengoverlay
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.view.View
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** No visible text. Both outlines remain visible across light/dark backgrounds. */
+internal class FlagBadgeView(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    // Crop only the original user-supplied image: no rotate, flip, recolor or redraw.
+    private val taegeuk: Bitmap = BitmapFactory.decodeResource(resources, R.drawable.taegeuk_reference,
+        BitmapFactory.Options().apply { inScaled = false }).let { source ->
+        Bitmap.createBitmap(source, 33, 21, 149, 149).also { if (it !== source) source.recycle() }
+    }
+    var korean: Boolean = false
+        set(value) { if (field != value) { field = value; invalidate() } }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val cy = height / 2f
+        val radius = minOf(cx, cy)
+        if (radius <= 0f) return
+        // 60 dp diameter: 3 dp black + 3 dp white, 48 dp artwork.
+        paint.color = Color.BLACK
+        canvas.drawCircle(cx, cy, radius, paint)
+        paint.color = Color.WHITE
+        canvas.drawCircle(cx, cy, radius * .9f, paint)
+        val inner = radius * .8f
+        if (korean) {
+            val save = canvas.save()
+            canvas.clipPath(Path().apply { addCircle(cx, cy, inner, Path.Direction.CW) })
+            canvas.drawBitmap(taegeuk, null, RectF(cx-inner, cy-inner, cx+inner, cy+inner), paint)
+            canvas.restoreToCount(save)
+        } else {
+            // Full US flag, 1:1.9 proportion, 13 stripes and 50 stars; no crop or distortion.
+            val h = 2f * inner / sqrt(1f + 1.9f * 1.9f)
+            val w = 1.9f * h
+            val left = cx - w / 2f
+            val top = cy - h / 2f
+            val save = canvas.save()
+            canvas.translate(left, top)
+            canvas.scale(h, h)
+            for (i in 0..12) {
+                paint.color = if (i % 2 == 0) 0xFFB31942.toInt() else Color.WHITE
+                canvas.drawRect(0f, i / 13f, 1.9f, (i+1) / 13f, paint)
+            }
+            paint.color = 0xFF0A3161.toInt()
+            canvas.drawRect(0f, 0f, .76f, 7f / 13f, paint)
+            paint.color = Color.WHITE
+            val star = Path()
+            for (row in 0..8) {
+                val count = if (row % 2 == 0) 6 else 5
+                for (col in 0 until count) {
+                    val x = .76f * (if (row % 2 == 0) col * 2 + 1 else col * 2 + 2) / 12f
+                    val y = (7f / 13f) * (row + 1) / 10f
+                    star.reset()
+                    for (n in 0..9) {
+                        val a = -Math.PI / 2 + n * Math.PI / 5
+                        val r = .0308f * if (n % 2 == 0) 1f else .381966f
+                        val sx = x + r * cos(a).toFloat()
+                        val sy = y + r * sin(a).toFloat()
+                        if (n == 0) star.moveTo(sx, sy) else star.lineTo(sx, sy)
+                    }
+                    star.close()
+                    canvas.drawPath(star, paint)
+                }
+            }
+            canvas.restoreToCount(save)
+        }
+    }
+}

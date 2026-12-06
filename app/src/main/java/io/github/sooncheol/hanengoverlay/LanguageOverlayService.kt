@@ -7,10 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
-import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -18,11 +15,15 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.WindowInsets
+import android.graphics.Point
+import kotlin.math.roundToInt
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
-import android.widget.TextView
 
 class LanguageOverlayService : AccessibilityService() {
     private val language = LanguageState()
@@ -30,7 +31,8 @@ class LanguageOverlayService : AccessibilityService() {
     private val wm by lazy { getSystemService(WindowManager::class.java) }
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
-    private var badge: TextView? = null
+    private val preferences by lazy { getSharedPreferences("overlay", MODE_PRIVATE) }
+    private var badge: FlagBadgeView? = null
     private var connected = false
     private var receiverRegistered = false
     private val refresh = Runnable { syncFocus() }
@@ -78,11 +80,16 @@ class LanguageOverlayService : AccessibilityService() {
             KeyEvent.META_SHIFT_MASK or KeyEvent.META_CTRL_MASK or KeyEvent.META_META_MASK or
                 KeyEvent.META_ALT_LEFT_ON or KeyEvent.META_SYM_ON or KeyEvent.META_FUNCTION_ON
             ) != 0
+        val spaceShortcut = event.keyCode == KeyEvent.KEYCODE_SPACE && (
+            (event.hasModifiers(KeyEvent.META_SHIFT_ON) && preferences.getBoolean("shift_space", true)) ||
+            (event.hasModifiers(KeyEvent.META_CTRL_ON) && preferences.getBoolean("ctrl_space", true))
+        )
+        val rightAltEnabled = preferences.getBoolean("right_alt", true)
         val changed = when (event.action) {
             KeyEvent.ACTION_DOWN -> language.onKeyDown(event.keyCode, event.repeatCount,
-                event.deviceId, event.downTime, otherModifiers)
+                event.deviceId, event.downTime, otherModifiers, spaceShortcut, rightAltEnabled)
             KeyEvent.ACTION_UP -> language.onKeyUp(event.keyCode, event.deviceId,
-                event.downTime, event.isCanceled, otherModifiers)
+                event.downTime, event.isCanceled || !rightAltEnabled, otherModifiers)
             else -> false
         }
         if (changed) {
@@ -137,18 +144,43 @@ class LanguageOverlayService : AccessibilityService() {
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
 
+    // Coordinates relative to the available area, not the physical screen.
+    private fun availableTravel(size: Int): Point {
+        val extent = if (Build.VERSION.SDK_INT >= 30) {
+            val metrics = wm.currentWindowMetrics
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            Point(metrics.bounds.width() - insets.left - insets.right,
+                metrics.bounds.height() - insets.top - insets.bottom)
+        } else {
+            @Suppress("DEPRECATION")
+            Point().also { wm.defaultDisplay.getSize(it) }
+        }
+        return Point((extent.x - size).coerceAtLeast(0), (extent.y - size).coerceAtLeast(0))
+    }
+
     private fun showBadge() {
         if (badge != null) return
-        val view = TextView(this).apply {
-            gravity = Gravity.CENTER
-            text = language.label
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                setColor(0xD9262B32.toInt())
-                cornerRadius = dp(9).toFloat()
+        val size = dp(60)
+        val travel = availableTravel(size)
+        val params = WindowManager.LayoutParams(
+            size, size, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            if (Build.VERSION.SDK_INT >= 30) {
+                setFitInsetsTypes(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                setFitInsetsIgnoringVisibility(true)
             }
+            x = if (preferences.contains("position_x")) {
+                (preferences.getFloat("position_x", 1f).coerceIn(0f, 1f) * travel.x).roundToInt()
+            } else (travel.x - dp(12)).coerceAtLeast(0)
+            y = if (preferences.contains("position_y")) {
+                (preferences.getFloat("position_y", 0f).coerceIn(0f, 1f) * travel.y).roundToInt()
+            } else dp(12).coerceAtMost(travel.y)
+        }
+        val view = FlagBadgeView(this).apply {
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
             setOnClickListener {
                 language.toggle()
@@ -156,14 +188,62 @@ class LanguageOverlayService : AccessibilityService() {
                 scheduleRefresh(0)
             }
         }
-        val params = WindowManager.LayoutParams(
-            dp(48), dp(36), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.RIGHT
-            x = dp(12)
-            y = dp(12)
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var initialX = 0
+        var initialY = 0
+        var dragging = false
+        var active = false
+        fun savePosition() {
+            val limits = availableTravel(size)
+            preferences.edit()
+                .putFloat("position_x", if (limits.x == 0) 0f else (params.x.toFloat() / limits.x).coerceIn(0f, 1f))
+                .putFloat("position_y", if (limits.y == 0) 0f else (params.y.toFloat() / limits.y).coerceIn(0f, 1f))
+                .apply()
+        }
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val dx = event.x - size / 2f
+                    val dy = event.y - size / 2f
+                    active = dx * dx + dy * dy <= size * size / 4f
+                    downX = event.rawX
+                    downY = event.rawY
+                    initialX = params.x
+                    initialY = params.y
+                    dragging = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (active) {
+                        val dx = event.rawX - downX
+                        val dy = event.rawY - downY
+                        if (dx * dx + dy * dy > slop * slop) dragging = true
+                        if (dragging) {
+                            val limits = availableTravel(size)
+                            params.x = (initialX + dx.roundToInt()).coerceIn(0, limits.x)
+                            params.y = (initialY + dy.roundToInt()).coerceIn(0, limits.y)
+                            try { wm.updateViewLayout(view, params) }
+                            catch (_: IllegalArgumentException) { active = false }
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (active) {
+                        if (dragging) savePosition() else view.performClick()
+                    }
+                    active = false
+                    true
+                }
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (active && dragging) savePosition()
+                    active = false
+                    true
+                }
+                else -> true
+            }
         }
         try {
             wm.addView(view, params)
@@ -175,8 +255,8 @@ class LanguageOverlayService : AccessibilityService() {
 
     private fun updateBadgeLabel() {
         badge?.apply {
-            text = language.label
-            contentDescription = getString(R.string.badge_desc, language.label)
+            korean = language.korean
+            contentDescription = getString(R.string.badge_desc, if (korean) "한국어" else "영어")
         }
     }
 

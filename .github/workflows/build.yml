@@ -42,7 +42,7 @@ jobs:
         run: |
           code=$((GITHUB_RUN_NUMBER + 1))
           echo "HANENG_VERSION_CODE=$code" >> "$GITHUB_ENV"
-          echo "HANENG_VERSION_NAME=0.1.2+$code" >> "$GITHUB_ENV"
+          echo "HANENG_VERSION_NAME=0.1.3+$code" >> "$GITHUB_ENV"
           if [[ -z "$HANENG_KEYSTORE_B64" && -z "$HANENG_KEY_PASSWORD" ]]; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             echo "::warning::Signing secrets absent. Only a disposable debug APK will be built; no update release."
