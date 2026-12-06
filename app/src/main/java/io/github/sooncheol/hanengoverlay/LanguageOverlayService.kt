@@ -37,6 +37,7 @@ class LanguageOverlayService : AccessibilityService() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                language.resetPending()
                 handler.removeCallbacks(refresh)
                 hideBadge()
             } else scheduleRefresh(0)
@@ -46,6 +47,7 @@ class LanguageOverlayService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         connected = true
+        language.resetPending()
         if (!receiverRegistered) {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
@@ -71,8 +73,19 @@ class LanguageOverlayService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        // Track recognized switch presses even while the badge is hidden. Never consume a key.
-        if (event.action == KeyEvent.ACTION_DOWN && language.onKeyDown(event.keyCode, event.repeatCount)) {
+        // Track recognized switch presses even while hidden; never consume a key.
+        val otherModifiers = event.metaState and (
+            KeyEvent.META_SHIFT_MASK or KeyEvent.META_CTRL_MASK or KeyEvent.META_META_MASK or
+                KeyEvent.META_ALT_LEFT_ON or KeyEvent.META_SYM_ON or KeyEvent.META_FUNCTION_ON
+            ) != 0
+        val changed = when (event.action) {
+            KeyEvent.ACTION_DOWN -> language.onKeyDown(event.keyCode, event.repeatCount,
+                event.deviceId, event.downTime, otherModifiers)
+            KeyEvent.ACTION_UP -> language.onKeyUp(event.keyCode, event.deviceId,
+                event.downTime, event.isCanceled, otherModifiers)
+            else -> false
+        }
+        if (changed) {
             updateBadgeLabel()
             scheduleRefresh(0)
         }
@@ -180,6 +193,7 @@ class LanguageOverlayService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        language.resetPending()
         handler.removeCallbacks(refresh)
         hideBadge()
     }
@@ -196,6 +210,7 @@ class LanguageOverlayService : AccessibilityService() {
 
     private fun stopOverlay() {
         connected = false
+        language.resetPending()
         handler.removeCallbacksAndMessages(null)
         hideBadge()
         if (receiverRegistered) {

@@ -6,17 +6,41 @@ internal class LanguageState {
         private set
     val label: String get() = if (korean) "한" else "EN"
 
-    fun toggle() { korean = !korean }
+    private data class AltPress(val deviceId: Int, val downTime: Long)
+    private var pendingRightAlt: AltPress? = null
 
-    // Android KeyEvent constants: EISU=212, LANGUAGE_SWITCH=204, KANA=218.
-    // Numeric values keep this small state machine JVM-testable without android.jar.
-    fun onKeyDown(keyCode: Int, repeatCount: Int): Boolean {
+    fun toggle() { korean = !korean }
+    fun resetPending() { pendingRightAlt = null }
+
+    // Existing dedicated language keys toggle on the first DOWN.
+    // Right Alt toggles on its matching UP only if no other key was pressed.
+    // No character, key history, or event log is retained.
+    fun onKeyDown(keyCode: Int, repeatCount: Int, deviceId: Int = 0,
+                  downTime: Long = 0, otherModifiers: Boolean = false): Boolean {
+        if (keyCode == RIGHT_ALT) {
+            if (repeatCount == 0) {
+                pendingRightAlt = if (otherModifiers) null else AltPress(deviceId, downTime)
+            } else if (otherModifiers) resetPending()
+            return false
+        }
+        resetPending()
         if (repeatCount != 0 || keyCode !in switchKeys) return false
         toggle()
         return true
     }
 
+    fun onKeyUp(keyCode: Int, deviceId: Int = 0, downTime: Long = 0,
+                canceled: Boolean = false, otherModifiers: Boolean = false): Boolean {
+        if (keyCode != RIGHT_ALT) return false
+        val pending = pendingRightAlt
+        resetPending()
+        if (canceled || otherModifiers || pending != AltPress(deviceId, downTime)) return false
+        toggle()
+        return true
+    }
+
     private companion object {
+        const val RIGHT_ALT = 58
         val switchKeys = setOf(204, 212, 218)
     }
 }
