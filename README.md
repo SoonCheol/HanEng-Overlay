@@ -1,6 +1,6 @@
 # 한영 상태 표시기 (HanEng Overlay)
 
-갤럭시 탭 S11 울트라 + 삼성 정품 포고핀 물리 키보드용 Kotlin 앱. 버전 0.1.4.
+갤럭시 탭 S11 울트라 + 삼성 정품 포고핀 물리 키보드용 Kotlin 앱. 버전 0.1.5 (진단용).
 
 ## 기능
 - 접근성 서비스가 실제 입력 포커스(FOCUS_INPUT)를 확인한다. 활성·편집 가능·화면에 표시되는 입력 노드에 포커스가 있을 때만 배지를 표시한다.
@@ -9,6 +9,12 @@
 - 배지를 탭하면 표시만 반전하며 드래그는 위치만 변경한다. 서비스 시작 시 EN으로 초기화한다. 잠금/화면 꺼짐/서비스 종료 시 배지를 숨긴다.
 - 메인 화면에 오버레이·접근성 설정 및 버전/업데이트 확인 버튼을 제공한다. 권한 상태도 버튼에 표시한다.
 - 입력 문자열, 비밀번호, 앱 이름, 키 입력 이력을 읽거나 저장하지 않는다. 인터넷 권한은 GitHub Releases 업데이트 조회/다운로드에만 사용한다. 입력 내용 외부 전송 없음.
+
+## 한영 상태 진단 (0.1.5)
+- 메인 화면의 '한영 상태 진단'에서 현재 subtype languageTag/locale/hash/mode/extraValue, 물리 키보드 힌트, 이전 subtype 및 명시적으로 허용한 Secure IME 설정 3개를 조회한다. 화면 활성 중에만 0.5초 간격으로 표시한다.
+- 테스트 입력칸에 임의의 글자를 직접 입력하여 언어를 확인하고, 실제 한글/영어 기록 버튼으로 각각 2회 이상 번갈아 기록한다. 입력칸의 텍스트는 진단 코드가 읽거나 기록하지 않는다. 기록은 메모리에만 유지하며 최대 12개, 복사 버튼으로 IME 메타데이터와 수동 언어 라벨만 클립보드에 제공한다. 네트워크 전송 없음.
+- 비교 결과는 감지 후보일 뿐이다. 삼성 키보드 내부 상태 조회 성공을 보장하지 않는다. 기존 추정 배지, 디자인, 이동과 업데이트 동작은 이번 진단 단계에서 변경하지 않는다.
+- API 참고: https://developer.android.com/reference/android/view/inputmethod/InputMethodManager / https://developer.android.com/reference/android/view/inputmethod/InputMethodSubtype / https://developer.android.com/reference/android/provider/Settings.Secure
 
 ## 빌드
 - 원본 WebP는 `artwork/taegeuk_reference.webp`에 바이트 단위로 보존한다. `tools/prepare_taegeuk.py`가 SHA-256과 디코딩, 크기, PNG 픽셀 일치를 검사한 뒤 앱 리소스를 생성한다. CI에서 자동 실행되며 로컬 Gradle 빌드 전에는 `python -m pip install Pillow==11.3.0` 및 `python tools/prepare_taegeuk.py`를 실행한다. 앱 실행 중 이미지 크롭은 하지 않는다.
@@ -37,6 +43,7 @@ Android Studio 불필요. GitHub Actions `Android APK Build`는 main push 또는
 - 이 소스의 JVM 상태 머신은 별도 스모크 테스트 대상이다. Android 빌드와 실제 기기 동작은 CI 및 실기 검증 전까지 완료로 간주하지 않는다.
 
 ## 변경 기록
+- 0.1.5: 실제 한영 상태 조회 후보를 비교하는 별도 진단 화면 추가. 기존 오버레이 동작 유지, 입력 문자 수집 없음. 실기에서 후보 검증 후 정식 감지 방식 결정.
 - 0.1.4: 0.1.3의 손상 WebP를 사용자 원본과 동일한 데이터로 복원, 빌드 단계 무결성 확인 및 PNG 생성, nullable 디코딩/배지 생성·윈도우 이동·제거 예외 방어, Android 11+ WindowContext 사용. 태극 원본 변경 또는 대체 문양 없음(예외 시 흰 중심만 표시). 기존 단축키·드래그·서명 및 업데이트 유지. 실기 크래시 로그 및 정상 동작 확인 필요.
 - 0.1.3: 원형 이중 테두리 국기 배지(문자 없음), 드래그 및 위치 저장, Shift+Space/Ctrl+Space 감지, 전환 방식 개별 설정. 사용자 제공 태극 원본 이미지 사용. 실기 검증 대기.
 - 0.1.2: 오른쪽 Alt 단독 키 누름 감지, 조합/반복/취소 방지, 상태 머신 단위 테스트 추가. 기존 기능 유지. 접근성 실제 키 이벤트 및 입력 언어 동기화 실기 검증 대기.

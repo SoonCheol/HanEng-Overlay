@@ -69,6 +69,12 @@ class MainActivity : Activity() {
             setOnClickListener { updater.check(manual = true) }
         }
         root.addView(updateButton, LinearLayout.LayoutParams(width, dp(56)).apply { topMargin = dp(12) })
+        val diagnosticButton = Button(this).apply {
+            isAllCaps = false
+            text = "한영 상태 진단"
+            setOnClickListener { startActivity(Intent(this@MainActivity, LanguageDiagnosticActivity::class.java)) }
+        }
+        root.addView(diagnosticButton, LinearLayout.LayoutParams(width, dp(56)).apply { topMargin = dp(12) })
         updater = AppUpdater(this, updateButton)
         setContentView(root)
     }
