@@ -177,7 +177,7 @@ internal class AppUpdater(private val activity: Activity, private val button: Bu
     private fun reset() {
         busy = false
         button.isEnabled = true
-        button.text = "업데이트 확인 · v${BuildConfig.VERSION_NAME}"
+        button.text = "업데이트 확인"
     }
     private fun toast(message: String) = Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
     private fun ui(block: () -> Unit) {

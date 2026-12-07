@@ -1,0 +1,10 @@
+<resources>
+    <style name="HanEngTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#A3BEF7</item>
+        <item name="android:windowBackground">#141923</item>
+        <item name="android:statusBarColor">#141923</item>
+        <item name="android:navigationBarColor">#141923</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>
