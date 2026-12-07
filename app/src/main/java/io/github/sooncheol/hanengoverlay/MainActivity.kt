@@ -192,7 +192,7 @@ class MainActivity : Activity() {
         content.addView(text("HanEng Overlay", 12f, secondary).apply { gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         updater = AppUpdater(this, updateButton)
-        scroll.addView(frame, ScrollView.LayoutParams(-1, -2))
+        scroll.addView(frame, FrameLayout.LayoutParams(-1, -2))
         setContentView(scroll)
     }
 
