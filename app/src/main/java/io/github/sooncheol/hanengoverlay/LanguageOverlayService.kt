@@ -14,7 +14,8 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
-import android.view.KeyEvent
+import android.database.ContentObserver
+import android.view.inputmethod.InputMethodManager
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowInsets
@@ -30,7 +31,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 
 class LanguageOverlayService : AccessibilityService() {
-    private val language = LanguageState()
+    private val ime by lazy { getSystemService(InputMethodManager::class.java) }
     private val handler = Handler(Looper.getMainLooper())
     // A visual window context for the overlay and its window metrics on Android 11+.
     private val overlayContext: Context by lazy {
@@ -50,10 +51,18 @@ class LanguageOverlayService : AccessibilityService() {
     private var connected = false
     private var receiverRegistered = false
     private val refresh = Runnable { syncFocus() }
+    private var observerRegistered = false
+    private val imeObserver = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) { scheduleRefresh(0) }
+    }
+    @Suppress("DEPRECATION")
+    private fun currentLanguage(): InputLanguage? = try {
+        val subtype = ime.currentInputMethodSubtype
+        InputLanguage.fromSubtype(subtype?.languageTag, subtype?.locale, subtype?.mode)
+    } catch (_: RuntimeException) { null }
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
-                language.resetPending()
                 handler.removeCallbacks(refresh)
                 hideBadge()
             } else scheduleRefresh(0)
@@ -63,7 +72,17 @@ class LanguageOverlayService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         connected = true
-        language.resetPending()
+        if (!observerRegistered) {
+            try {
+                for (key in listOf("selected_input_method_subtype", Settings.Secure.DEFAULT_INPUT_METHOD)) {
+                    contentResolver.registerContentObserver(Settings.Secure.getUriFor(key), false, imeObserver)
+                }
+                observerRegistered = true
+            } catch (e: RuntimeException) {
+                try { contentResolver.unregisterContentObserver(imeObserver) } catch (_: RuntimeException) {}
+                Log.w("HanEngOverlay", "IME observer unavailable; using polling", e)
+            }
+        }
         if (!receiverRegistered) {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
@@ -88,30 +107,7 @@ class LanguageOverlayService : AccessibilityService() {
             event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) scheduleRefresh(40)
     }
 
-    override fun onKeyEvent(event: KeyEvent): Boolean {
-        // Track recognized switch presses even while hidden; never consume a key.
-        val otherModifiers = event.metaState and (
-            KeyEvent.META_SHIFT_MASK or KeyEvent.META_CTRL_MASK or KeyEvent.META_META_MASK or
-                KeyEvent.META_ALT_LEFT_ON or KeyEvent.META_SYM_ON or KeyEvent.META_FUNCTION_ON
-            ) != 0
-        val spaceShortcut = event.keyCode == KeyEvent.KEYCODE_SPACE && (
-            (event.hasModifiers(KeyEvent.META_SHIFT_ON) && preferences.getBoolean("shift_space", true)) ||
-            (event.hasModifiers(KeyEvent.META_CTRL_ON) && preferences.getBoolean("ctrl_space", true))
-        )
-        val rightAltEnabled = preferences.getBoolean("right_alt", true)
-        val changed = when (event.action) {
-            KeyEvent.ACTION_DOWN -> language.onKeyDown(event.keyCode, event.repeatCount,
-                event.deviceId, event.downTime, otherModifiers, spaceShortcut, rightAltEnabled)
-            KeyEvent.ACTION_UP -> language.onKeyUp(event.keyCode, event.deviceId,
-                event.downTime, event.isCanceled || !rightAltEnabled, otherModifiers)
-            else -> false
-        }
-        if (changed) {
-            updateBadgeLabel()
-            scheduleRefresh(0)
-        }
-        return false
-    }
+    // Read-only IME state; no keyboard event filtering or synthetic language switching.
 
     private fun Handler.hasCallbacksCompat(runnable: Runnable): Boolean =
         if (Build.VERSION.SDK_INT >= 29) hasCallbacks(runnable) else false
@@ -127,9 +123,14 @@ class LanguageOverlayService : AccessibilityService() {
             hideBadge()
             return
         }
-        if (hasEditableInputFocus()) showBadge() else hideBadge()
-        // Re-check while visible to catch blur even if an app misses a focus event.
-        if (badge != null) handler.postDelayed(refresh, 350)
+        val focused = hasEditableInputFocus()
+        val actual = if (focused) currentLanguage() else null
+        if (actual != null) {
+            showBadge(actual)
+            updateBadgeLabel(actual)
+        } else hideBadge()
+        // Keep checking while focused, even if the language is temporarily unknown.
+        if (focused) handler.postDelayed(refresh, 200)
     }
 
     private fun hasEditableInputFocus(): Boolean {
@@ -177,10 +178,10 @@ class LanguageOverlayService : AccessibilityService() {
         return Point((extent.x - size).coerceAtLeast(0), (extent.y - size).coerceAtLeast(0))
     }
 
-    private fun showBadge() {
+    private fun showBadge(actual: InputLanguage) {
         if (badge != null || SystemClock.uptimeMillis() < retryBadgeAfter) return
         try {
-            createAndAttachBadge()
+            createAndAttachBadge(actual)
         } catch (e: RuntimeException) {
             // Includes failures during context, metrics, view creation and addView.
             retryBadgeAfter = SystemClock.uptimeMillis() + 3000
@@ -189,7 +190,7 @@ class LanguageOverlayService : AccessibilityService() {
         }
     }
 
-    private fun createAndAttachBadge() {
+    private fun createAndAttachBadge(actual: InputLanguage) {
         val size = dp(60)
         val travel = availableTravel(size)
         val params = WindowManager.LayoutParams(
@@ -211,11 +212,8 @@ class LanguageOverlayService : AccessibilityService() {
         }
         val view = FlagBadgeView(overlayContext).apply {
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            setOnClickListener {
-                language.toggle()
-                updateBadgeLabel()
-                scheduleRefresh(0)
-            }
+            isClickable = false
+            isLongClickable = false
         }
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var downX = 0f
@@ -267,9 +265,8 @@ class LanguageOverlayService : AccessibilityService() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (active) {
-                        if (dragging) savePosition() else view.performClick()
-                    }
+                    if (active && dragging) savePosition()
+                    // A stationary tap, long press, or double tap has no action.
                     active = false
                     true
                 }
@@ -282,17 +279,20 @@ class LanguageOverlayService : AccessibilityService() {
             }
         }
         // Outer showBadge catches both construction and attach errors.
-        view.korean = language.korean
-        view.contentDescription = getString(R.string.badge_desc, if (language.korean) "한국어" else "영어")
+        view.korean = actual == InputLanguage.KO
+        view.contentDescription = getString(R.string.badge_desc, if (view.korean) "한국어" else "영어")
         wm.addView(view, params)
         badge = view
         retryBadgeAfter = 0L
     }
 
-    private fun updateBadgeLabel() {
+    private fun updateBadgeLabel(actual: InputLanguage) {
         badge?.apply {
-            korean = language.korean
-            contentDescription = getString(R.string.badge_desc, if (korean) "한국어" else "영어")
+            val next = actual == InputLanguage.KO
+            if (korean != next) {
+                korean = next
+                contentDescription = getString(R.string.badge_desc, if (korean) "한국어" else "영어")
+            }
         }
     }
 
@@ -312,7 +312,6 @@ class LanguageOverlayService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        language.resetPending()
         handler.removeCallbacks(refresh)
         hideBadge()
     }
@@ -329,9 +328,12 @@ class LanguageOverlayService : AccessibilityService() {
 
     private fun stopOverlay() {
         connected = false
-        language.resetPending()
         handler.removeCallbacksAndMessages(null)
         hideBadge()
+        if (observerRegistered) {
+            contentResolver.unregisterContentObserver(imeObserver)
+            observerRegistered = false
+        }
         if (receiverRegistered) {
             unregisterReceiver(screenReceiver)
             receiverRegistered = false

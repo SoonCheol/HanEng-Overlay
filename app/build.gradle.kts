@@ -10,7 +10,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = System.getenv("HANENG_VERSION_CODE")?.toInt() ?: 2
-        versionName = System.getenv("HANENG_VERSION_NAME") ?: "0.1.5"
+        versionName = System.getenv("HANENG_VERSION_NAME") ?: "0.1.6"
     }
     buildFeatures { buildConfig = true }
     val signingPath = System.getenv("HANENG_KEYSTORE")

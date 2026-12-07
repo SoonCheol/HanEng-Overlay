@@ -10,9 +10,6 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
 import android.util.Log
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 /** No visible text. Both outlines remain visible across light/dark backgrounds. */
 internal class FlagBadgeView(context: Context) : View(context) {
@@ -54,39 +51,37 @@ internal class FlagBadgeView(context: Context) : View(context) {
             }
             canvas.restoreToCount(save)
         } else {
-            // Full US flag, 1:1.9 proportion, 13 stripes and 50 stars; no crop or distortion.
-            val h = 2f * inner / sqrt(1f + 1.9f * 1.9f)
-            val w = 1.9f * h
-            val left = cx - w / 2f
-            val top = cy - h / 2f
+            // Union Flag, 2:1 source proportion, center-cropped to fill the circle.
             val save = canvas.save()
-            canvas.translate(left, top)
-            canvas.scale(h, h)
-            for (i in 0..12) {
-                paint.color = if (i % 2 == 0) 0xFFB31942.toInt() else Color.WHITE
-                canvas.drawRect(0f, i / 13f, 1.9f, (i+1) / 13f, paint)
+            canvas.clipPath(Path().apply { addCircle(cx, cy, inner, Path.Direction.CW) })
+            val unit = 2f * inner / 30f
+            canvas.translate(cx - 30f * unit, cy - 15f * unit)
+            canvas.scale(unit, unit)
+            paint.color = 0xFF012169.toInt()
+            canvas.drawRect(0f, 0f, 60f, 30f, paint)
+            fun diagonals(color: Int, thickness: Float) {
+                paint.color = color
+                paint.strokeWidth = thickness
+                canvas.drawLine(0f, 0f, 60f, 30f, paint)
+                canvas.drawLine(60f, 0f, 0f, 30f, paint)
             }
-            paint.color = 0xFF0A3161.toInt()
-            canvas.drawRect(0f, 0f, .76f, 7f / 13f, paint)
+            diagonals(Color.WHITE, 6f)
+            val redClip = canvas.save()
+            val halves = Path().apply {
+                moveTo(30f, 15f); lineTo(0f, 15f); lineTo(0f, 0f); close()
+                moveTo(30f, 15f); lineTo(30f, 0f); lineTo(60f, 0f); close()
+                moveTo(30f, 15f); lineTo(60f, 15f); lineTo(60f, 30f); close()
+                moveTo(30f, 15f); lineTo(30f, 30f); lineTo(0f, 30f); close()
+            }
+            canvas.clipPath(halves)
+            diagonals(0xFFC8102E.toInt(), 4f)
+            canvas.restoreToCount(redClip)
             paint.color = Color.WHITE
-            val star = Path()
-            for (row in 0..8) {
-                val count = if (row % 2 == 0) 6 else 5
-                for (col in 0 until count) {
-                    val x = .76f * (if (row % 2 == 0) col * 2 + 1 else col * 2 + 2) / 12f
-                    val y = (7f / 13f) * (row + 1) / 10f
-                    star.reset()
-                    for (n in 0..9) {
-                        val a = -Math.PI / 2 + n * Math.PI / 5
-                        val r = .0308f * if (n % 2 == 0) 1f else .381966f
-                        val sx = x + r * cos(a).toFloat()
-                        val sy = y + r * sin(a).toFloat()
-                        if (n == 0) star.moveTo(sx, sy) else star.lineTo(sx, sy)
-                    }
-                    star.close()
-                    canvas.drawPath(star, paint)
-                }
-            }
+            canvas.drawRect(25f, 0f, 35f, 30f, paint)
+            canvas.drawRect(0f, 10f, 60f, 20f, paint)
+            paint.color = 0xFFC8102E.toInt()
+            canvas.drawRect(27f, 0f, 33f, 30f, paint)
+            canvas.drawRect(0f, 12f, 60f, 18f, paint)
             canvas.restoreToCount(save)
         }
     }

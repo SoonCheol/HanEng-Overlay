@@ -76,7 +76,7 @@ class LanguageDiagnosticActivity : Activity() {
             else LinearLayout.LayoutParams(-1, dp(52)))
         }
         addText("한영 상태 진단", 23f, true)
-        addText("아래 입력칸에 임의의 글자만 입력해 실제 언어를 확인하세요. 한영 키로 전환한 뒤 실제 한글/영어에 해당하는 버튼을 누르세요. 각각 두 번 이상 반복하세요. 국기 배지는 아직 추정값입니다.")
+        addText("아래 입력칸에 임의의 글자만 입력해 실제 언어를 확인하세요. 한영 키로 전환한 뒤 실제 한글/영어에 해당하는 버튼을 누르세요. 각각 두 번 이상 반복하세요. 국기 배지는 현재 시스템 언어 조회값을 표시합니다.")
         val testInput = EditText(this).apply {
             hint = "여기에 테스트 글자만 입력"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
